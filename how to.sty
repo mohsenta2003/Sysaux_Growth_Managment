@@ -1,0 +1,107 @@
+how to
+
+
+Management: flip protected AUTOPURGE=NO to YES for safe subset
+Uses baseline attribute change supported by DBMS_SPM.ALTER_SQL_PLAN_BASELINE. [docs.oracle.com], [docs.oracle.com]
+SQLsqlplus / as sysdbaDEFINE MODE='AUTOPURGE'@spm_sysaux_mgmt_dev.sqlShow more lines
+5) Cleanup: report only
+
+
+sqlplus / as sysdba
+@spm_sysaux_mgmt_dev.sql
+
+--Management: adjust thresholds (example: 26 weeks retention, 5% budget)
+
+sqlplus / as sysdba
+DEFINE MODE='ADJUST'
+DEFINE RETENTION_WEEKS='26'
+DEFINE SPACE_BUDGET_PCT='5'
+@spm_sysaux_mgmt_dev.sql
+
+--3) Management: set capture filters (only matters if capture ever enabled)
+
+sqlplus / as sysdba
+DEFINE MODE='FILTERS'
+DEFINE CAPTURE_SCHEMA='APPUSER'
+DEFINE EXCLUDE_SQL_LIKE='%MONITOR%'
+@spm_sysaux_mgmt_dev.sql
+
+
+
+
+
+sqlplus / as sysdba
+DEFINE MODE='AUTOPURGE'
+@spm_sysaux_mgmt_dev.sql
+
+
+6) Cleanup: drop only (no shrink)
+sqlplus / as sysdba
+DEFINE MODE='REPORT_ONLY'
+@spm_sysaux_cleanup_dev.sql
+
+
+
+
+7) Cleanup: drop + shrink (reclaim SYSAUX)
+Shrink procedure is the usual post-delete reclaim method; run off-hours. [dbsysupgrade.com]
+
+sqlplus / as sysdba
+DEFINE MODE='DROP_AND_SHRINK'
+@spm_sysaux_cleanup_dev.sql
+
+
+
+8) Run everything (wrapper)
+
+Quick tip (to avoid prompts)
+If you ever get prompted for variables, add this at the top of scripts:
+(You already effectively use DEFINE variables; this just ensures consistent behavior.)
+
+sqlplus / as sysdba
+@spm_sysaux_run_all_dev.sql
+
+
+
+If you want, paste your desired file naming format (e.g., include host name too), and I’ll adjust spool naming to:
+<script>_<db>_<inst>_<host>_<timestamp>.log with no spaces.
+
+-- =====================
+-- HOW TO RUN: COMMON TASKS
+-- =====================
+
+-- Step 3: Management — Set capture filters (only if capture will be enabled)
+-- Avoid excessive capture by filtering. See Oracle docs/blogs for details.
+sqlplus / as sysdba
+DEFINE MODE='FILTERS'
+DEFINE CAPTURE_SCHEMA='APPUSER'
+DEFINE EXCLUDE_SQL_LIKE='%MONITOR%'
+@spm_sysaux_mgmt_dev.sql
+
+-- Step 4: Management — Flip AUTOPURGE=NO to YES for safe subset
+-- Uses DBMS_SPM.ALTER_SQL_PLAN_BASELINE to make non-accepted, non-fixed plans eligible for purging.
+sqlplus / as sysdba
+DEFINE MODE='AUTOPURGE'
+@spm_sysaux_mgmt_dev.sql
+
+-- Step 6: Cleanup — Drop only (no shrink)
+-- Safer approach: drop unused candidates first, no space reclaim yet.
+sqlplus / as sysdba
+DEFINE MODE='DROP_ONLY'
+@spm_sysaux_cleanup_dev.sql
+
+-- Step 7: Cleanup — Drop + shrink (reclaim SYSAUX)
+-- Shrink procedure is the usual post-delete reclaim method; run off-hours. See dbsysupgrade.com for details.
+sqlplus / as sysdba
+DEFINE MODE='DROP_AND_SHRINK'
+@spm_sysaux_cleanup_dev.sql
+
+-- Step 8: Run everything (wrapper)
+-- Runs management and cleanup scripts in sequence.
+sqlplus / as sysdba
+@spm_sysaux_run_all_dev.sql
+
+-- Quick tip: To avoid prompts for variables, add DEFINEs at the top of scripts for all variables used.
+
+-- If you want to customize spool file naming (e.g., include host name), adjust spool lines to:
+-- <script>_<db>_<inst>_<host>_<timestamp>.log (no spaces)
