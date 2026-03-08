@@ -27,6 +27,7 @@ Oracle's SYSAUX tablespace grows continuously due to:
 | 📊 **Unified Reporting** | Single command to view SPM baselines + AWR snapshots + space usage |
 | 🧹 **SPM Cleanup** | Drop unused/never-executed baselines with configurable filters |
 | 📦 **AWR Purge** | Remove old AWR snapshots with retention control (1-12 months) |
+| ⏱️ **AWR Policy** | Set AWR retention period (days) and snapshot interval (minutes) |
 | 💾 **Space Reclamation** | SHRINK SPACE CASCADE on SMB and WRH$ tables to actually free disk |
 | 📝 **Audit Logging** | All operations logged to `SYSAUX_SPM_REPORT_LOG` table |
 | 🔒 **Safe Mode** | `REPORT_ONLY` mode previews changes before execution |
@@ -99,6 +100,36 @@ EXEC sysaux_spm_admin_pkg.handle_awr_data(p_months_to_keep => 6, p_mode => 'REPO
 EXEC sysaux_spm_admin_pkg.handle_awr_data(p_months_to_keep => 6, p_mode => 'PURGE_AND_SHRINK');
 ```
 
+### AWR Policy Settings
+```sql
+-- Report current AWR policy (no changes)
+EXEC sysaux_spm_admin_pkg.set_awr_policy;
+
+-- Set AWR retention to 6 months (180 days)
+EXEC sysaux_spm_admin_pkg.set_awr_policy(p_retention_days => 180, p_mode => 'APPLY');
+
+-- Set retention to 3 months with 30-minute snapshot interval
+EXEC sysaux_spm_admin_pkg.set_awr_policy(p_retention_days => 90, p_interval_minutes => 30, p_mode => 'APPLY');
+```
+
+### Bulk Cleanup (Large 500GB+ Databases)
+```sql
+-- Step 1: Preview not-accepted baselines older than 6 months
+EXEC sysaux_spm_admin_pkg.bulk_cleanup(p_target => 'NOT_ACCEPTED', p_created_before_months => 6);
+
+-- Step 2: Drop not-accepted baselines (safest, ~10% of space)
+EXEC sysaux_spm_admin_pkg.bulk_cleanup(p_mode => 'DROP_ONLY', p_target => 'NOT_ACCEPTED', p_created_before_months => 6);
+
+-- Step 3: Drop never-executed baselines older than 6 months
+EXEC sysaux_spm_admin_pkg.bulk_cleanup(p_mode => 'DROP_ONLY', p_target => 'NEVER_EXECUTED', p_created_before_months => 6);
+
+-- Step 4: Drop ALL stale baselines (created AND last_executed older than 6 months, not fixed)
+EXEC sysaux_spm_admin_pkg.bulk_cleanup(p_mode => 'DROP_ONLY', p_target => 'ALL_STALE', p_created_before_months => 6);
+
+-- Step 5: Shrink after bulk drops
+EXEC sysaux_spm_admin_pkg.bulk_cleanup(p_mode => 'DROP_AND_SHRINK', p_target => 'NOT_ACCEPTED', p_created_before_months => 0);
+```
+
 ### Full Cleanup (SPM + AWR)
 ```sql
 BEGIN
@@ -110,6 +141,29 @@ BEGIN
   );
 END;
 /
+```
+
+`
+
+### Policy Adjustment
+```sql
+-- Adjust SPM retention and space budget
+EXEC sysaux_spm_admin_pkg.mgmt(p_mode => 'ADJUST', p_retention_weeks => 26, p_space_budget_pct => 5);
+```
+
+### AWR Policy Settings
+```sql
+-- Report current AWR policy (no changes)
+EXEC sysaux_spm_admin_pkg.set_awr_policy;
+
+-- Set AWR retention to 6 months (180 days)
+EXEC sysaux_spm_admin_pkg.set_awr_policy(p_retention_days => 180, p_mode => 'APPLY');
+
+-- Set retention to 3 months with 30-minute snapshot interval
+EXEC sysaux_spm_admin_pkg.set_awr_policy(p_retention_days => 90, p_interval_minutes => 30, p_mode => 'APPLY');
+
+-- Set retention to 1 year
+EXEC sysaux_spm_admin_pkg.set_awr_policy(p_retention_days => 365, p_mode => 'APPLY');
 ```
 
 ---
@@ -150,13 +204,16 @@ END;
 
 ```
 sysaux-toolkit/
-├── 0-setup_sysaux_spm.sql           # Main setup script (run this)
-├── create_sysaux_spm_report_log.sql # Log table DDL
-├── sysaux_spm_mgmt_pkg.sql          # Core logic package
-├── sysaux_spm_admin_pkg.sql         # User interface package
-├── test_sysaux_spm_admin_pkg.sql    # Test script & examples
-├── README.md                        # This file
-└── README_pkg.md                    # Detailed documentation
+├── 0-setup_sysaux_spm.sql              # Main setup script (run this)
+├── create_sysaux_spm_report_log.sql    # Log table DDL
+├── sysaux_spm_mgmt_pkg.sql             # Core logic package
+├── sysaux_spm_admin_pkg.sql            # User interface package
+├── test_sysaux_spm_admin_pkg.sql       # Test script & examples
+├── sysaux_spm_howto.md                 # How-to execution guide
+├── sysaux_spm_sample_runbook.md        # Sample production runbook
+├── DESIGN.md                           # Architecture & design logic
+├── README.md                           # This file
+└── README_pkg.md                       # Detailed package documentation
 ```
 
 ---
@@ -170,6 +227,13 @@ sysaux-toolkit/
 | `DROP_ONLY` | Drop unused baselines |
 | `DROP_AND_SHRINK` | Drop + shrink tables |
 
+### Bulk Cleanup Targets
+| Target | What Gets Dropped | Risk |
+|--------|-------------------|------|
+| `NOT_ACCEPTED` | Baselines never evolved/accepted (default, safest) | Low |
+| `NEVER_EXECUTED` | Baselines that have never been used by optimizer | Medium |
+| `ALL_STALE` | Baselines not created or executed within cutoff, not fixed | Higher — review report first |
+
 ### AWR Modes
 | Mode | Action |
 |------|--------|
@@ -177,11 +241,19 @@ sysaux-toolkit/
 | `PURGE` | Delete old snapshots |
 | `PURGE_AND_SHRINK` | Delete + shrink WRH$ tables |
 
+### AWR Policy Modes (set_awr_policy)
+| Mode | Action |
+|------|--------|
+| `REPORT_ONLY` | Show current policy (default, safe) |
+| `APPLY` | Apply new retention/interval settings |
+
 ### Retention Settings
 | Parameter | Default | Description |
 |-----------|---------|-------------|
 | `p_retention_weeks` | 53 | SPM baseline retention (weeks) |
-| `p_awr_months_to_keep` | 6 | AWR snapshot retention (months) |
+| `p_awr_months_to_keep` | 6 | AWR snapshot retention for purge (months) |
+| `p_retention_days` | 180 | AWR policy retention (days): 30=1mo, 90=3mo, 180=6mo, 365=1yr |
+| `p_interval_minutes` | NULL | AWR snapshot interval (minutes, min 10, NULL=keep current) |
 | `p_space_budget_pct` | 10 | Max % of SYSAUX for SPM |
 
 ---

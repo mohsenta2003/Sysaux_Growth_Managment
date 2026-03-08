@@ -15,14 +15,14 @@ Oracle PL/SQL packages for managing SYSAUX tablespace, including:
 │                      sysaux_spm_admin_pkg                                    │
 ├─────────────────────────────────────────────────────────────────────────────┤
 │                                                                              │
-│  ┌──────────────┐  ┌──────────────┐  ┌──────────────┐  ┌──────────────────┐ │
-│  │  report_all  │  │   run_all    │  │     mgmt     │  │  handle_awr_data │ │
-│  │              │  │              │  │              │  │                  │ │
-│  │ • Summary    │  │ • SPM Mgmt   │  │ • Policy     │  │ • AWR Report     │ │
-│  │ • Detailed   │  │ • SPM Clean  │  │ • Filters    │  │ • AWR Purge      │ │
-│  │ • SPM Stats  │  │ • AWR Clean  │  │ • Autopurge  │  │ • AWR Shrink     │ │
-│  │ • AWR Stats  │  │   (optional) │  │ • Retention  │  │                  │ │
-│  └──────┬───────┘  └──────┬───────┘  └──────┬───────┘  └────────┬─────────┘ │
+│  ┌────────────┐ ┌──────────┐ ┌────────┐ ┌────────────────┐ ┌──────────────┐ │
+│  │ report_all │ │ run_all  │ │  mgmt  │ │handle_awr_data │ │set_awr_policy│ │
+│  │            │ │          │ │        │ │                │ │              │ │
+│  │ • Summary  │ │ • SPM    │ │• Policy│ │ • AWR Report   │ │ • Report     │ │
+│  │ • Detailed │ │   Mgmt   │ │• Filter│ │ • AWR Purge    │ │ • Retention  │ │
+│  │ • SPM Stats│ │ • SPM    │ │• Auto  │ │ • AWR Shrink   │ │ • Interval   │ │
+│  │ • AWR Stats│ │   Clean  │ │  purge │ │                │ │              │ │
+│  └─────┬──────┘ └────┬─────┘ └───┬────┘ └───────┬────────┘ └──────┬───────┘ │
 │         │                 │                 │                   │           │
 └─────────┼─────────────────┼─────────────────┼───────────────────┼───────────┘
           │                 │                 │                   │
@@ -103,20 +103,20 @@ Oracle PL/SQL packages for managing SYSAUX tablespace, including:
            │                │                 │
            ▼                ▼                 ▼
    ┌─────────────────────────────────────────────────────────────┐
-   │                      MODE SELECTION                          │
+   │                      MODE SELECTION                         │
    ├─────────────────────────────────────────────────────────────┤
-   │                                                              │
-   │  SPM MODES:              │  AWR MODES:                       │
-   │  ┌────────────────┐      │  ┌─────────────────┐              │
-   │  │ REPORT_ONLY    │──────┼──│ REPORT_ONLY     │──► Report    │
-   │  └────────────────┘      │  └─────────────────┘              │
-   │  ┌────────────────┐      │  ┌─────────────────┐              │
-   │  │ DROP_ONLY      │──────┼──│ PURGE           │──► Delete    │
-   │  └────────────────┘      │  └─────────────────┘              │
-   │  ┌────────────────┐      │  ┌─────────────────┐              │
-   │  │ DROP_AND_SHRINK│──────┼──│ PURGE_AND_SHRINK│──► Reclaim   │
-   │  └────────────────┘      │  └─────────────────┘              │
-   │                                                              │
+   │                                                             │
+   │  SPM MODES:              │  AWR MODES:                      │
+   │  ┌────────────────┐      │  ┌─────────────────┐             │
+   │  │ REPORT_ONLY    │──────┼──│ REPORT_ONLY     │──► Report   │
+   │  └────────────────┘      │  └─────────────────┘             │
+   │  ┌────────────────┐      │  ┌─────────────────┐             │
+   │  │ DROP_ONLY      │──────┼──│ PURGE           │──► Delete   │
+   │  └────────────────┘      │  └─────────────────┘             │
+   │  ┌────────────────┐      │  ┌─────────────────┐             │
+   │  │ DROP_AND_SHRINK│──────┼──│ PURGE_AND_SHRINK│──► Reclaim  │
+   │  └────────────────┘      │  └─────────────────┘             │
+   │                                                             │
    └─────────────────────────────────────────────────────────────┘
                               │
                               ▼
@@ -151,6 +151,7 @@ EXEC sysaux_spm_admin_pkg.report_all;
 | `mgmt` | SPM management only (policy/thresholds) |
 | `cleanup` | SPM cleanup only (drop/shrink) |
 | `handle_awr_data` | AWR snapshot management (report/purge) |
+| `set_awr_policy` | Set AWR retention and snapshot interval |
 
 ### sysaux_spm_mgmt_pkg (Core Logic)
 - `mgmnt`: Policy adjustment, filters, autopurge
@@ -187,6 +188,15 @@ PROCEDURE run_all(
 PROCEDURE handle_awr_data(
   p_months_to_keep IN NUMBER   DEFAULT 6,          -- Keep snapshots newer than this
   p_mode           IN VARCHAR2 DEFAULT 'REPORT_ONLY' -- 'REPORT_ONLY' or 'PURGE'
+);
+```
+
+### set_awr_policy
+```sql
+PROCEDURE set_awr_policy(
+  p_retention_days    IN NUMBER   DEFAULT 180,         -- AWR retention in days (180=6 months)
+  p_interval_minutes  IN NUMBER   DEFAULT NULL,        -- Snapshot interval (NULL=keep current, min 10)
+  p_mode              IN VARCHAR2 DEFAULT 'REPORT_ONLY' -- 'REPORT_ONLY' or 'APPLY'
 );
 ```
 
@@ -246,6 +256,21 @@ END;
 ```sql
 -- Adjust SPM retention and space budget
 EXEC sysaux_spm_admin_pkg.mgmt(p_mode => 'ADJUST', p_retention_weeks => 26, p_space_budget_pct => 5);
+```
+
+### AWR Policy Settings
+```sql
+-- Report current AWR policy (no changes)
+EXEC sysaux_spm_admin_pkg.set_awr_policy;
+
+-- Set AWR retention to 6 months (180 days)
+EXEC sysaux_spm_admin_pkg.set_awr_policy(p_retention_days => 180, p_mode => 'APPLY');
+
+-- Set retention to 3 months with 30-minute snapshot interval
+EXEC sysaux_spm_admin_pkg.set_awr_policy(p_retention_days => 90, p_interval_minutes => 30, p_mode => 'APPLY');
+
+-- Set retention to 1 year
+EXEC sysaux_spm_admin_pkg.set_awr_policy(p_retention_days => 365, p_mode => 'APPLY');
 ```
 
 ## Logging

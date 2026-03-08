@@ -41,7 +41,29 @@ CREATE OR REPLACE PACKAGE sysaux_spm_admin_pkg AS
     p_mode           IN VARCHAR2 DEFAULT 'REPORT_ONLY'
   );
 
+  -- AWR policy: set retention and snapshot interval
+  -- p_retention_days: AWR retention period in days (default 180 = 6 months, max 100 years)
+  -- p_interval_minutes: snapshot interval in minutes (default NULL = keep current, min 10)
+  -- p_mode: 'REPORT_ONLY' (default) or 'APPLY'
+  PROCEDURE set_awr_policy(
+    p_retention_days    IN NUMBER   DEFAULT 180,
+    p_interval_minutes  IN NUMBER   DEFAULT NULL,
+    p_mode              IN VARCHAR2 DEFAULT 'REPORT_ONLY'
+  );
+
   PROCEDURE report_all(p_spool_path IN VARCHAR2 DEFAULT NULL, p_detail_level IN VARCHAR2 DEFAULT 'SUMMARY');
+
+  -- Bulk cleanup for very large SMB (500GB+)
+  -- p_mode: 'REPORT_ONLY', 'DROP_ONLY', 'DROP_AND_SHRINK'
+  -- p_target: 'NOT_ACCEPTED' (safe), 'NEVER_EXECUTED', 'ALL_STALE'
+  -- p_created_before_months: drop baselines older than N months (default 6)
+  -- p_batch_size: sql_handles per commit batch (default 500)
+  PROCEDURE bulk_cleanup(
+    p_mode                  IN VARCHAR2 DEFAULT 'REPORT_ONLY',
+    p_target                IN VARCHAR2 DEFAULT 'NOT_ACCEPTED',
+    p_created_before_months IN NUMBER   DEFAULT 6,
+    p_batch_size            IN NUMBER   DEFAULT 500
+  );
 END sysaux_spm_admin_pkg;
 /
 
@@ -87,6 +109,9 @@ CREATE OR REPLACE PACKAGE BODY sysaux_spm_admin_pkg AS
     l_space_before_gb  NUMBER := 0;
     l_space_after_gb   NUMBER := 0;
     l_purged_count     NUMBER := 0;
+    l_batch_low        NUMBER;
+    l_batch_high       NUMBER;
+    c_batch_size       CONSTANT NUMBER := 1000;
     l_mode             VARCHAR2(30) := UPPER(NVL(p_mode, 'REPORT_ONLY'));
   BEGIN
     DBMS_OUTPUT.PUT_LINE('============================================================');
@@ -142,18 +167,24 @@ CREATE OR REPLACE PACKAGE BODY sysaux_spm_admin_pkg AS
     -- Purge if requested and there are snapshots to purge
     IF l_mode IN ('PURGE', 'PURGE_AND_SHRINK') AND l_snap_count > 0 AND l_oldest_snap_id IS NOT NULL AND l_cutoff_snap_id IS NOT NULL THEN
       DBMS_OUTPUT.PUT_LINE('');
-      DBMS_OUTPUT.PUT_LINE('-- Purging AWR snapshots from ' || l_oldest_snap_id || ' to ' || l_cutoff_snap_id || '...');
-      BEGIN
-        DBMS_WORKLOAD_REPOSITORY.DROP_SNAPSHOT_RANGE(
-          low_snap_id  => l_oldest_snap_id,
-          high_snap_id => l_cutoff_snap_id,
-          dbid         => l_dbid
-        );
-        l_purged_count := l_snap_count;
-        DBMS_OUTPUT.PUT_LINE('-- Purged ' || l_purged_count || ' snapshots.');
-      EXCEPTION WHEN OTHERS THEN
-        DBMS_OUTPUT.PUT_LINE('-- Error purging snapshots: ' || SQLERRM);
-      END;
+      DBMS_OUTPUT.PUT_LINE('-- Purging AWR snapshots in batches (batch size: ' || c_batch_size || ')...');
+      l_batch_low := l_oldest_snap_id;
+      WHILE l_batch_low <= l_cutoff_snap_id LOOP
+        l_batch_high := LEAST(l_batch_low + c_batch_size - 1, l_cutoff_snap_id);
+        BEGIN
+          DBMS_WORKLOAD_REPOSITORY.DROP_SNAPSHOT_RANGE(
+            low_snap_id  => l_batch_low,
+            high_snap_id => l_batch_high,
+            dbid         => l_dbid
+          );
+          DBMS_OUTPUT.PUT_LINE('-- Purged snap range ' || l_batch_low || ' - ' || l_batch_high);
+        EXCEPTION WHEN OTHERS THEN
+          DBMS_OUTPUT.PUT_LINE('-- Error purging range ' || l_batch_low || '-' || l_batch_high || ': ' || SQLERRM);
+        END;
+        l_batch_low := l_batch_high + 1;
+      END LOOP;
+      l_purged_count := l_snap_count;
+      DBMS_OUTPUT.PUT_LINE('-- Purged ' || l_purged_count || ' snapshots total.');
 
       -- Get AWR space after purge
       BEGIN
@@ -222,6 +253,97 @@ CREATE OR REPLACE PACKAGE BODY sysaux_spm_admin_pkg AS
     DBMS_OUTPUT.PUT_LINE('============================================================');
   END handle_awr_data;
 
+  PROCEDURE set_awr_policy(
+    p_retention_days    IN NUMBER   DEFAULT 180,
+    p_interval_minutes  IN NUMBER   DEFAULT NULL,
+    p_mode              IN VARCHAR2 DEFAULT 'REPORT_ONLY'
+  ) IS
+    l_mode               VARCHAR2(30) := UPPER(NVL(p_mode, 'REPORT_ONLY'));
+    l_current_retention  NUMBER;
+    l_current_interval   NUMBER;
+    l_new_retention_min  NUMBER;
+    l_new_interval_min   NUMBER;
+  BEGIN
+    DBMS_OUTPUT.PUT_LINE('============================================================');
+    DBMS_OUTPUT.PUT_LINE('==== AWR POLICY SETTINGS ====');
+    DBMS_OUTPUT.PUT_LINE('============================================================');
+    DBMS_OUTPUT.PUT_LINE('Mode: ' || l_mode);
+    DBMS_OUTPUT.PUT_LINE('');
+
+    -- Get current AWR settings
+    BEGIN
+      SELECT EXTRACT(DAY FROM retention),
+             EXTRACT(HOUR FROM snap_interval)*60 + EXTRACT(MINUTE FROM snap_interval)
+        INTO l_current_retention, l_current_interval
+        FROM DBA_HIST_WR_CONTROL
+       WHERE ROWNUM = 1;
+      DBMS_OUTPUT.PUT_LINE('Current Settings:');
+      DBMS_OUTPUT.PUT_LINE('  Retention:       ' || l_current_retention || ' days (' || ROUND(l_current_retention/30, 1) || ' months)');
+      DBMS_OUTPUT.PUT_LINE('  Snap Interval:   ' || l_current_interval || ' minutes');
+    EXCEPTION WHEN OTHERS THEN
+      DBMS_OUTPUT.PUT_LINE('-- Error reading current AWR settings: ' || SQLERRM);
+      RETURN;
+    END;
+
+    -- Calculate new values
+    l_new_retention_min := p_retention_days * 24 * 60;  -- Convert days to minutes
+    l_new_interval_min := NVL(p_interval_minutes, l_current_interval);
+
+    DBMS_OUTPUT.PUT_LINE('');
+    DBMS_OUTPUT.PUT_LINE('Requested Settings:');
+    DBMS_OUTPUT.PUT_LINE('  Retention:       ' || p_retention_days || ' days (' || ROUND(p_retention_days/30, 1) || ' months)');
+    IF p_interval_minutes IS NOT NULL THEN
+      DBMS_OUTPUT.PUT_LINE('  Snap Interval:   ' || p_interval_minutes || ' minutes');
+    ELSE
+      DBMS_OUTPUT.PUT_LINE('  Snap Interval:   ' || l_current_interval || ' minutes (unchanged)');
+    END IF;
+
+    -- Validate inputs
+    IF p_retention_days < 1 THEN
+      DBMS_OUTPUT.PUT_LINE('');
+      DBMS_OUTPUT.PUT_LINE('-- ERROR: Retention must be at least 1 day.');
+      RETURN;
+    END IF;
+    IF p_interval_minutes IS NOT NULL AND p_interval_minutes < 10 THEN
+      DBMS_OUTPUT.PUT_LINE('');
+      DBMS_OUTPUT.PUT_LINE('-- ERROR: Snapshot interval must be at least 10 minutes.');
+      RETURN;
+    END IF;
+
+    -- Apply changes if requested
+    IF l_mode = 'APPLY' THEN
+      DBMS_OUTPUT.PUT_LINE('');
+      DBMS_OUTPUT.PUT_LINE('-- Applying AWR policy changes...');
+      BEGIN
+        DBMS_WORKLOAD_REPOSITORY.MODIFY_SNAPSHOT_SETTINGS(
+          retention => l_new_retention_min,
+          interval  => l_new_interval_min
+        );
+        DBMS_OUTPUT.PUT_LINE('-- AWR policy updated successfully.');
+
+        -- Verify new settings
+        SELECT EXTRACT(DAY FROM retention),
+               EXTRACT(HOUR FROM snap_interval)*60 + EXTRACT(MINUTE FROM snap_interval)
+          INTO l_current_retention, l_current_interval
+          FROM DBA_HIST_WR_CONTROL
+         WHERE ROWNUM = 1;
+        DBMS_OUTPUT.PUT_LINE('');
+        DBMS_OUTPUT.PUT_LINE('New Settings (verified):');
+        DBMS_OUTPUT.PUT_LINE('  Retention:       ' || l_current_retention || ' days (' || ROUND(l_current_retention/30, 1) || ' months)');
+        DBMS_OUTPUT.PUT_LINE('  Snap Interval:   ' || l_current_interval || ' minutes');
+      EXCEPTION WHEN OTHERS THEN
+        DBMS_OUTPUT.PUT_LINE('-- ERROR applying AWR settings: ' || SQLERRM);
+      END;
+    ELSE
+      DBMS_OUTPUT.PUT_LINE('');
+      DBMS_OUTPUT.PUT_LINE('-- REPORT_ONLY mode: No changes made.');
+      DBMS_OUTPUT.PUT_LINE('-- To apply changes: p_mode => ''APPLY''');
+    END IF;
+
+    DBMS_OUTPUT.PUT_LINE('');
+    DBMS_OUTPUT.PUT_LINE('============================================================');
+  END set_awr_policy;
+
   PROCEDURE report_all(p_spool_path IN VARCHAR2 DEFAULT NULL, p_detail_level IN VARCHAR2 DEFAULT 'SUMMARY') IS
     l_baseline_count_before NUMBER := 0;
     l_baseline_count_after  NUMBER := 0;
@@ -242,6 +364,8 @@ CREATE OR REPLACE PACKAGE BODY sysaux_spm_admin_pkg AS
     l_awr_newest_snap      DATE;
     l_awr_baseline_count   NUMBER := 0;
     l_smb_space_gb         NUMBER := 0;
+    l_disabled_count       NUMBER := 0;
+    l_not_accepted_count   NUMBER := 0;
   BEGIN
     -- Optionally spool output if path provided (SQL*Plus context)
     IF p_spool_path IS NOT NULL THEN
@@ -280,30 +404,29 @@ CREATE OR REPLACE PACKAGE BODY sysaux_spm_admin_pkg AS
     -- ========== SQL PLAN BASELINES SECTION ==========
     DBMS_OUTPUT.PUT_LINE('==== SQL PLAN BASELINES ====');
     
-    -- Baseline count before
-    SELECT COUNT(*)
-      INTO l_baseline_count_before
-      FROM DBA_SQL_PLAN_BASELINES;
-
+    -- Baseline counts (query underlying table to avoid TEMP exhaustion on large DBs)
+    BEGIN
+      SELECT COUNT(*),
+             NVL(SUM(CASE WHEN BITAND(flags, 1) = 0 THEN 1 ELSE 0 END), 0),
+             NVL(SUM(CASE WHEN BITAND(flags, 2) = 0 THEN 1 ELSE 0 END), 0)
+        INTO l_baseline_count_before, l_disabled_count, l_not_accepted_count
+        FROM SYS.SQLOBJ$ WHERE obj_type = 2;
+      l_possible_drop_count := l_disabled_count;
+    EXCEPTION WHEN OTHERS THEN
+      -- Fallback if direct table access fails
+      BEGIN
+        SELECT COUNT(*) INTO l_baseline_count_before FROM DBA_SQL_PLAN_BASELINES;
+        SELECT COUNT(*) INTO l_possible_drop_count FROM DBA_SQL_PLAN_BASELINES WHERE ENABLED = 'NO';
+        l_disabled_count := l_possible_drop_count;
+      EXCEPTION WHEN OTHERS THEN
+        l_baseline_count_before := -1;
+        l_error_msg := 'Could not count baselines: ' || SQLERRM;
+      END;
+    END;
     DBMS_OUTPUT.PUT_LINE('  Total Baselines: ' || l_baseline_count_before);
-
-    -- Report on what could be dropped (simulate cleanup in REPORT_ONLY mode)
-    BEGIN
-      sysaux_spm_mgmt_pkg.cleanup(p_mode => 'REPORT_ONLY', p_exclude_autopurge_no => 'YES');
-    EXCEPTION WHEN OTHERS THEN
-      l_error_msg := 'Error during simulated cleanup: ' || SQLERRM;
-      DBMS_OUTPUT.PUT_LINE('  ' || l_error_msg);
-    END;
-
-    -- Try to estimate possible drops
-    BEGIN
-      SELECT COUNT(*)
-        INTO l_possible_drop_count
-        FROM DBA_SQL_PLAN_BASELINES WHERE ENABLED = 'NO';
-      l_msg := '  Disabled (possible to drop): ' || l_possible_drop_count || ' baselines';
-    EXCEPTION WHEN OTHERS THEN
-      l_msg := '  Could not estimate droppable baselines.';
-    END;
+    DBMS_OUTPUT.PUT_LINE('  Disabled:        ' || l_disabled_count);
+    DBMS_OUTPUT.PUT_LINE('  Not Accepted:    ' || l_not_accepted_count);
+    l_msg := '  Disabled (possible to drop): ' || l_possible_drop_count || ' baselines';
     DBMS_OUTPUT.PUT_LINE(l_msg);
 
     -- DETAILED: List top 10 baselines (by creation date)
@@ -500,6 +623,21 @@ CREATE OR REPLACE PACKAGE BODY sysaux_spm_admin_pkg AS
     DBMS_OUTPUT.PUT_LINE('==== SYSAUX SPM ADMIN: DONE ====');
     DBMS_OUTPUT.PUT_LINE('============================================================');
   END run_all;
+
+  PROCEDURE bulk_cleanup(
+    p_mode                  IN VARCHAR2 DEFAULT 'REPORT_ONLY',
+    p_target                IN VARCHAR2 DEFAULT 'NOT_ACCEPTED',
+    p_created_before_months IN NUMBER   DEFAULT 6,
+    p_batch_size            IN NUMBER   DEFAULT 500
+  ) IS
+  BEGIN
+    sysaux_spm_mgmt_pkg.bulk_cleanup(
+      p_mode                  => p_mode,
+      p_target                => p_target,
+      p_created_before_months => p_created_before_months,
+      p_batch_size            => p_batch_size
+    );
+  END bulk_cleanup;
 
 END sysaux_spm_admin_pkg;
 /

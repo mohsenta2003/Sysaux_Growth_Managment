@@ -67,6 +67,15 @@
 -- EXEC sysaux_spm_admin_pkg.mgmt(p_mode => 'REPORT');
 -- Change retention to 26 weeks (6 months):
 -- EXEC sysaux_spm_admin_pkg.mgmt(p_mode => 'ADJUST', p_retention_weeks => 26);
+--
+-- SCENARIO F: Set AWR Retention Policy
+-- -------------------------------------
+-- Check current AWR policy (report only):
+-- EXEC sysaux_spm_admin_pkg.set_awr_policy;
+-- Set AWR retention to 6 months (180 days):
+-- EXEC sysaux_spm_admin_pkg.set_awr_policy(p_retention_days => 180, p_mode => 'APPLY');
+-- Set AWR retention to 3 months with 30-minute interval:
+-- EXEC sysaux_spm_admin_pkg.set_awr_policy(p_retention_days => 90, p_interval_minutes => 30, p_mode => 'APPLY');
 
 -- ============================================================
 -- SECTION 3: MODE OPTIONS REFERENCE
@@ -91,6 +100,13 @@
 -- RETENTION OPTIONS:
 --   p_retention_weeks:   13=3mo, 26=6mo, 53=1yr (default)
 --   p_awr_months_to_keep: 1, 3, 6, 12 months
+--
+-- AWR POLICY MODES (p_mode for set_awr_policy):
+--   'REPORT_ONLY'     - Report current policy, no changes (default)
+--   'APPLY'           - Apply new retention/interval settings
+--
+-- AWR RETENTION OPTIONS (p_retention_days):
+--   30=1mo, 90=3mo, 180=6mo (default), 365=1yr
 
 -- ============================================================
 -- SECTION 4: SAFE TESTS (READ-ONLY - NO DATA CHANGES)
@@ -139,6 +155,11 @@ EXEC sysaux_spm_admin_pkg.handle_awr_data(p_months_to_keep => 1, p_mode => 'REPO
 PROMPT
 PROMPT === TEST 7: SPM Management Report ===
 EXEC sysaux_spm_admin_pkg.mgmt(p_mode => 'REPORT');
+
+-- TEST 8: AWR Policy Report (Report Only)
+PROMPT
+PROMPT === TEST 8: AWR Policy Report ===
+EXEC sysaux_spm_admin_pkg.set_awr_policy;
 
 -- ============================================================
 -- SECTION 5: CHECK LOG TABLE
@@ -189,5 +210,13 @@ PROMPT === Safe Tests Complete ===
 -- END;
 -- /
 
+
+
 -- Adjust SPM retention to 6 months (26 weeks)
 -- EXEC sysaux_spm_admin_pkg.mgmt(p_mode => 'ADJUST', p_retention_weeks => 26);
+
+-- AWR: Set retention policy to 6 months (180 days)
+-- EXEC sysaux_spm_admin_pkg.set_awr_policy(p_retention_days => 180, p_mode => 'APPLY');
+
+-- AWR: Set retention to 3 months with 30-minute snapshot interval
+-- EXEC sysaux_spm_admin_pkg.set_awr_policy(p_retention_days => 90, p_interval_minutes => 30, p_mode => 'APPLY');
