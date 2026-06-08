@@ -1,0 +1,13 @@
+**Subject:** P1RDS SYSAUX Cleanup — Next Window Scheduled for This Week (CHG0893169)
+
+---
+
+Hi team,
+
+Just a quick heads-up that we have scheduled the next maintenance window (Window 2) for the P1RDS SYSAUX tablespace cleanup for this week under **CHG0893169**.
+
+As a reminder, this will continue the background deletion of obsolete SQL Plan Baselines. The job runs completely behind the scenes with zero application impact and is programmed to automatically stop at the 06:00 CDT cutoff, just like our successful first window. 
+
+I'll send out a brief summary of our progress once the window completes. Let me know if you have any questions.
+
+Thanks,

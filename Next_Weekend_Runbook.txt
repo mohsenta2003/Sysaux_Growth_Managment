@@ -1,0 +1,21 @@
+============================================================
+NEXT WEEKEND MAINTENANCE RUNBOOK (v1.0)
+============================================================
+
+Because the v1.0 "Sleep and Start" architecture is fully deployed, and your worker jobs gracefully paused themselves this weekend, starting the next maintenance window is completely effortless. 
+
+You DO NOT need to recreate or touch the worker jobs. They are already waiting in the database exactly where they left off.
+
+To start the next window next weekend, simply run the master scripts:
+
+1. FOR P1RDS:
+   - Connect to P1RDS as SYSDBA
+   - Run: @c:\temp\sysaux\v1.0\p1rds\p1rds_master_job.sql
+   - Monitor with: @c:\temp\sysaux\v1.0\p1rds\p1rds_monitor.sql
+
+2. FOR PAFPADM:
+   - Connect to PAFPADM as SYSDBA
+   - Run: @c:\temp\sysaux\v1.0\pafpadm\pafpadm_master_job.sql
+   - Monitor with: @c:\temp\sysaux\v1.0\pafpadm\pafpadm_monitor.sql
+
+The Master Orchestrator will instantly wake up, detect the paused worker jobs, verify the PGA and FRA health, and automatically resume purging the remaining ~79 million baselines!

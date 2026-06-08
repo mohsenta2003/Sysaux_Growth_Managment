@@ -1,0 +1,56 @@
+Subject: P1RDS — Maintenance Window Request for SYSAUX ALL_OLD Cleanup
+
+Hi Team,
+
+We've completed Phase 1 of the SYSAUX SPM cleanup on p1rds@dcunx217 (CHG0879979) — all NOT_ACCEPTED baselines have been removed (~2.5M plans, zero production impact).
+
+We're now ready to begin Phase 2: dropping old accepted baselines (ALL_OLD) to reclaim the bulk of SYSAUX space. This requires scheduled maintenance windows and a new change ticket.
+
+---
+
+**What we need:**
+
+1. A new change ticket for the ALL_OLD cleanup phase on p1rds
+2. Maintenance windows for the following runs:
+
+| Run | Year(s)     | PLAN GB | Est. Duration | Window needed       |
+|-----|-------------|---------|---------------|---------------------|
+| 1   | 2020 + 2012 | 10.79   | ~4 hours      | Any off-peak        |
+| 2   | 2023        | 31.97   | ~12 hours     | Weekend / overnight  |
+| 3   | 2022        | 104.02  | ~2 days       | Weekend              |
+| 4   | 2021        | 165.78  | ~3 days       | Extended weekend     |
+
+Total estimated runtime: ~6 days across multiple windows.
+
+---
+
+**Why it's safe to run in maintenance windows:**
+- Each job has a 24-hour time limit — it stops automatically and can be resumed
+- FRA safety check: auto-stops if archive log usage exceeds 85%
+- FIXED baselines (manually tuned) are never touched
+- Redo generation is controlled at ~25–60 GB per yearly window
+- Progress is logged and visible in V$SESSION in real time
+- If anything stops early, we just re-run to pick up where it left off
+
+**Before the first window we need:**
+- Approved change ticket
+- Verified RMAN backup
+- Package v1.0 deployed (`@0-setup_sysaux_spm.sql`)
+
+---
+
+**Proposed approach:**
+- Start with Run 1 (2020+2012) as a low-risk warmup during any off-peak slot
+- Review results, confirm space reclaimed, then schedule Run 2
+- Continue year by year — each run is independent
+
+**Expected outcome:**
+- Reclaim ~300+ GB of SYSAUX space on p1rds
+- Reduce baseline count from ~106M to a manageable level
+- Prevent future SYSAUX growth issues
+
+---
+
+Can we get a change ticket raised and agree on a date for the first window (Run 1, ~4 hours)?
+
+Thanks,

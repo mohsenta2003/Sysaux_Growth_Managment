@@ -1,0 +1,31 @@
+Subject: PAFPADM — Maintenance Window Request for SYSAUX ALL_OLD Cleanup
+
+Hi Team,
+
+Following our successful framework deployment on p1rds, we are now preparing to clean up the massive SQL Plan Management (SPM) footprint on the `pafpadm` database.
+
+**What we have:**
+- The `SQL_MANAGEMENT_BASE` component in the SYSAUX tablespace is currently consuming ~510 GB.
+- There are approximately 11.5 million obsolete, unused SQL plan baselines spanning from 2018 to late 2025 that need to be safely dropped.
+
+**What we expect:**
+- To reclaim nearly the entire 510 GB of space and bring the baseline count back down to a healthy, manageable level by adhering to our strict 6-month retention policy.
+
+**Proposed Execution Strategy:**
+We have analyzed the data distribution and chunked the cleanup into 11 perfectly balanced, parallelized jobs. To execute this safely without impacting active production workloads or exhausting UNDO/FRA storage, we need **two** 6-hour weekend maintenance cycles:
+
+| Cycle | Scope | Baselines to Drop | Estimated Duration | Window Needed |
+| :--- | :--- | :--- | :--- | :--- |
+| **Window 1** | Jobs 1 to 6 (2018 - Mid 2023) | ~6.1 Million | ~6 hours | This upcoming weekend |
+| **Window 2** | Jobs 7 to 11 (Mid 2023 - 2025) | ~5.4 Million | ~6 hours | Next weekend |
+
+**Safety Controls:**
+- We will use the exact same automated v1.0 framework we battle-tested on p1rds.
+- The jobs run strictly in parallel and will hit a hard stop after 6 hours (`CUTOFF_HOUR = 6`).
+- Built-in FRA safety monitors will automatically pause the jobs if archive log destination usage exceeds 85%.
+- Shrink operations (`DROP_AND_SHRINK`) are deferred until the very last job in Window 2 to maximize performance and prevent table locking.
+
+**Next Steps:**
+Can we please get a change ticket raised for the `pafpadm` cleanup and agree on the schedule for **Window 1** this weekend?
+
+Thanks,

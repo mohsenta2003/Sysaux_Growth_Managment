@@ -1,0 +1,73 @@
+Subject: SYSAUX SPM Baseline Cleanup — Progress Update & Segment Analysis
+
+Change Tickets:
+- CHG0879979 — p1rds@dcunx217
+- CHG0880227 — pafpadm@dcup61
+
+---
+
+Hi Team,
+
+Here's a clear update on our SYSAUX SPM baseline cleanup project for both production databases:
+
+**What’s the issue?**
+- Both databases have accumulated a huge number of SQL Plan Management (SPM) baselines in SYSAUX.
+- p1rds@dcunx217: 108 million baselines, 473 GB
+- pafpadm@dcup61: 14.8 million baselines, 510 GB
+- pafpadm@dcup61 has fewer baselines but uses more space, likely due to larger or more complex execution plans.
+
+**Segment Analysis (Where is the space?)**
+- On p1rds@dcunx217:
+  - SQLOBJ$PLAN (table): 287.74 GB
+  - SQLOBJ$AUXDATA (table): 54.8 GB
+  - SQL$TEXT (table): 46.87 GB
+  - Indexes: up to 23 GB
+  - Average plan blob size: 1.5 KB (very small)
+- On pafpadm@dcup61:
+  - SQLOBJ$PLAN (table): 314.14 GB
+  - SQLOBJ$PLAN_PKEY (index): 24.5 GB
+  - SQL$TEXT (table): 8.83 GB
+  - SQLOBJ$AUXDATA (table): 7.87 GB
+  - Average plan blob size: 0 KB (query returned 0, likely a data or access issue)
+- Main takeaway: Most space is in the SQLOBJ$PLAN table, not the plan blob column. Cleanup will reclaim space from these big tables.
+
+**What have we done so far?**
+- Safely removed all NOT_ACCEPTED baselines (plans never approved or used):
+  - p1rds@dcunx217: 1,259,541 dropped (~2.5M plans) — 100% cleared
+  - pafpadm@dcup61: ~1.37M of 1.54M dropped — 89% cleared
+- No production impact — these plans were never used.
+- Space reclaimed so far: 0 GB (shrink step not run yet)
+
+**What’s left to do?**
+- The real space is used by accepted/enabled baselines:
+  - p1rds@dcunx217: 106 million remain (473 GB)
+  - pafpadm@dcup61: 12.2 million remain (510 GB)
+- We will run the ALL_OLD target next, which drops all baselines older than 6 months (except FIXED). This will finally reclaim space.
+
+**How are we handling this?**
+- Cleanup is done year-by-year, automatically detecting the date range.
+- Each year window has a 24-hour time limit and FRA safety check (auto-stops if FRA > 85%).
+- FIXED baselines are always protected.
+- Progress is logged batch-by-batch for easy monitoring.
+
+**What’s improved in the new package (v1.4)?**
+- No more TEMP errors: direct base table queries, no heavy joins.
+- Bulk processing: 1000 baselines per fetch, much faster.
+- Parallel scan: uses 8 CPUs for speed.
+- Larger batches and better logging.
+- Progress visible in V$SESSION.
+
+**Expected timeline for next phase:**
+- pafpadm@dcup61 (12M baselines): ~17 hours
+- p1rds@dcunx217 (106M baselines): ~6 days
+- Shrink runs automatically after all drops complete.
+
+**Next steps:**
+1. Schedule next change window
+2. Deploy v1.4 package (recreate log table, recompile packages)
+3. Submit cleanup job with ALL_OLD target
+4. Monitor progress and confirm space is reclaimed
+
+Let me know if you have any questions or need more details.
+
+Thanks,

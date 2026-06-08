@@ -1,5 +1,5 @@
 -- =====================================================================
--- SYSAUX SPM Toolkit v1.4 — Sample Runbook (Production)
+-- SYSAUX SPM Toolkit v1.0 — Sample Runbook (Production)
 -- =====================================================================
 -- Step-by-step execution plan for SYSAUX management on production DBs.
 -- Copy, adjust parameters, and execute in order.
@@ -72,20 +72,20 @@ EXEC sysaux_spm_admin_pkg.handle_awr_data(p_months_to_keep => 6, p_mode => 'PURG
 -- Step 13: Preview not-accepted baselines (safest, no changes)
 EXEC sysaux_spm_admin_pkg.bulk_cleanup(p_target => 'NOT_ACCEPTED', p_created_before_months => 6);
 
--- Step 14: Drop not-accepted baselines
-EXEC sysaux_spm_admin_pkg.bulk_cleanup(p_mode => 'DROP_ONLY', p_target => 'NOT_ACCEPTED', p_created_before_months => 6);
+-- Step 14: Drop not-accepted baselines (with FRA safety + 8hr max)
+EXEC sysaux_spm_admin_pkg.bulk_cleanup(p_mode => 'DROP_ONLY', p_target => 'NOT_ACCEPTED', p_created_before_months => 6, p_max_fra_pct => 85, p_max_hours => 8);
 
 -- Step 15: Preview never-executed baselines
 EXEC sysaux_spm_admin_pkg.bulk_cleanup(p_target => 'NEVER_EXECUTED', p_created_before_months => 6);
 
 -- Step 16: Drop never-executed baselines
-EXEC sysaux_spm_admin_pkg.bulk_cleanup(p_mode => 'DROP_ONLY', p_target => 'NEVER_EXECUTED', p_created_before_months => 6);
+EXEC sysaux_spm_admin_pkg.bulk_cleanup(p_mode => 'DROP_ONLY', p_target => 'NEVER_EXECUTED', p_created_before_months => 6, p_max_fra_pct => 85, p_max_hours => 8);
 
 -- Step 17: Preview ALL stale baselines — REVIEW OUTPUT CAREFULLY
 EXEC sysaux_spm_admin_pkg.bulk_cleanup(p_target => 'ALL_STALE', p_created_before_months => 6);
 
 -- Step 18: Drop all stale baselines (after review)
-EXEC sysaux_spm_admin_pkg.bulk_cleanup(p_mode => 'DROP_ONLY', p_target => 'ALL_STALE', p_created_before_months => 6);
+EXEC sysaux_spm_admin_pkg.bulk_cleanup(p_mode => 'DROP_ONLY', p_target => 'ALL_STALE', p_created_before_months => 6, p_max_fra_pct => 85, p_max_hours => 8);
 
 -- Step 19: Purge old AWR snapshots
 EXEC sysaux_spm_admin_pkg.handle_awr_data(p_months_to_keep => 6, p_mode => 'PURGE');
@@ -95,6 +95,17 @@ EXEC sysaux_spm_admin_pkg.handle_awr_data(p_months_to_keep => 6, p_mode => 'PURG
 -- AWR shrink: top 20 WRH$ tables by size
 EXEC sysaux_spm_admin_pkg.bulk_cleanup(p_mode => 'DROP_AND_SHRINK', p_target => 'NOT_ACCEPTED', p_created_before_months => 0);
 EXEC sysaux_spm_admin_pkg.handle_awr_data(p_months_to_keep => 6, p_mode => 'PURGE_AND_SHRINK');
+
+
+-- =====================
+-- PHASE 3C: SCHEDULER JOB — Automated Year-by-Year (512GB+ SYSAUX)
+-- =====================
+-- Instead of manual year-by-year, submit a background scheduler job.
+-- Auto-detects year range from actual baseline data, skips empty years,
+-- drops year-by-year (oldest first), then shrinks once at the end.
+-- Edit parameters in the script, then run:
+@submit_bulk_cleanup_job.sql
+-- Monitor with the queries printed at the end of the script.
 
 
 -- =====================
@@ -114,7 +125,7 @@ EXEC sysaux_spm_admin_pkg.report_all;
 -- sysaux_spm_admin_pkg.handle_awr_data(p_months_to_keep, p_mode)
 -- sysaux_spm_admin_pkg.set_awr_policy(p_retention_days, p_interval_minutes, p_mode)
 -- sysaux_spm_admin_pkg.run_all(p_cleanup_mode, p_exclude_autopurge_no, p_mgmt_mode, ...)
--- sysaux_spm_admin_pkg.bulk_cleanup(p_mode, p_target, p_created_before_months, p_batch_size)
+-- sysaux_spm_admin_pkg.bulk_cleanup(p_mode, p_target, p_created_before_months, p_created_after_months, p_batch_size, p_max_fra_pct, p_max_hours)
 --
 -- Mode values:
 --   mgmt:         REPORT | ADJUST | FILTERS | AUTOPURGE

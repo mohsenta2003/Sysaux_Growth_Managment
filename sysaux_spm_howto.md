@@ -1,5 +1,5 @@
 -- =====================================================================
--- SYSAUX SPM Toolkit v1.4 — How-To Execution Guide
+-- SYSAUX SPM Toolkit v1.0 — How-To Execution Guide
 -- =====================================================================
 -- All procedures are called via the sysaux_spm_admin_pkg package.
 -- Connect as SYS/SYSDBA. Always SET SERVEROUTPUT ON before running.
@@ -115,20 +115,20 @@ EXEC sysaux_spm_admin_pkg.run_all(p_cleanup_mode => 'DROP_AND_SHRINK', p_include
 -- B1: Preview not-accepted baselines older than 6 months (no changes)
 EXEC sysaux_spm_admin_pkg.bulk_cleanup(p_target => 'NOT_ACCEPTED', p_created_before_months => 6);
 
--- B2: Drop not-accepted baselines (safest target)
-EXEC sysaux_spm_admin_pkg.bulk_cleanup(p_mode => 'DROP_ONLY', p_target => 'NOT_ACCEPTED', p_created_before_months => 6);
+-- B2: Drop not-accepted baselines (safest target, FRA safety + 8hr max)
+EXEC sysaux_spm_admin_pkg.bulk_cleanup(p_mode => 'DROP_ONLY', p_target => 'NOT_ACCEPTED', p_created_before_months => 6, p_max_fra_pct => 85, p_max_hours => 8);
 
 -- B3: Preview never-executed baselines
 EXEC sysaux_spm_admin_pkg.bulk_cleanup(p_target => 'NEVER_EXECUTED', p_created_before_months => 6);
 
 -- B4: Drop never-executed baselines
-EXEC sysaux_spm_admin_pkg.bulk_cleanup(p_mode => 'DROP_ONLY', p_target => 'NEVER_EXECUTED', p_created_before_months => 6);
+EXEC sysaux_spm_admin_pkg.bulk_cleanup(p_mode => 'DROP_ONLY', p_target => 'NEVER_EXECUTED', p_created_before_months => 6, p_max_fra_pct => 85, p_max_hours => 8);
 
 -- B5: Preview ALL stale (created + last_executed older than cutoff, not fixed) — review carefully!
 EXEC sysaux_spm_admin_pkg.bulk_cleanup(p_target => 'ALL_STALE', p_created_before_months => 6);
 
 -- B6: Drop all stale baselines
-EXEC sysaux_spm_admin_pkg.bulk_cleanup(p_mode => 'DROP_ONLY', p_target => 'ALL_STALE', p_created_before_months => 6);
+EXEC sysaux_spm_admin_pkg.bulk_cleanup(p_mode => 'DROP_ONLY', p_target => 'ALL_STALE', p_created_before_months => 6, p_max_fra_pct => 85, p_max_hours => 8);
 
 -- B7: Drop + shrink after all drops (run off-hours)
 -- v1.4 shrink: per-table error handling, size reporting, largest-first.
@@ -147,3 +147,59 @@ EXEC sysaux_spm_admin_pkg.bulk_cleanup(p_mode => 'DROP_AND_SHRINK', p_target => 
 --
 -- p_batch_size controls how many sql_handles are dropped per COMMIT (default 500).
 -- Increase for faster processing, decrease if you need smaller transactions.
+--
+-- p_max_fra_pct: auto-stop if FRA usage exceeds this % (default 85, 0=disable).
+--   Protects against archive log destination filling up during large drops.
+-- p_max_hours: auto-stop after N hours (default NULL=unlimited).
+--   Re-run the same command to resume where it left off.
+--
+-- p_created_after_months: set a lower bound to create a time window.
+--   Example: before=72, after=84 => only baselines created 6-7 years ago.
+--   Default NULL = no lower bound (all baselines older than cutoff).
+
+
+-- =====================================================================
+-- 8. YEAR-BY-YEAR CLEANUP (Phased approach for very large databases)
+-- =====================================================================
+-- Use p_created_before_months + p_created_after_months to process one year at a time.
+-- This limits archive log generation and allows stopping between windows.
+--
+-- OPTION A: AUTOMATED SCHEDULER JOB (RECOMMENDED)
+-- Auto-detects year range from actual baseline data, skips empty years,
+-- processes oldest-first with DROP_ONLY per year, then SHRINK once at the end.
+-- FRA safety + max-hours apply per year. Re-run to resume after safety stop.
+@submit_bulk_cleanup_job.sql
+
+-- OPTION B: MANUAL YEAR-BY-YEAR
+-- Example: baselines span 2017–2025 (today ~March 2026).
+-- Process oldest year first, verify, then proceed to next year.
+
+-- Year 2017 (created 96–108 months ago): preview then drop
+EXEC sysaux_spm_admin_pkg.bulk_cleanup(p_target => 'NOT_ACCEPTED', p_created_before_months => 96, p_created_after_months => 108);
+EXEC sysaux_spm_admin_pkg.bulk_cleanup(p_mode => 'DROP_ONLY', p_target => 'NOT_ACCEPTED', p_created_before_months => 96, p_created_after_months => 108, p_max_fra_pct => 85, p_max_hours => 8);
+
+-- Year 2018 (84–96 months ago)
+EXEC sysaux_spm_admin_pkg.bulk_cleanup(p_mode => 'DROP_ONLY', p_target => 'NOT_ACCEPTED', p_created_before_months => 84, p_created_after_months => 96, p_max_fra_pct => 85, p_max_hours => 8);
+
+-- Year 2019 (72–84 months ago)
+EXEC sysaux_spm_admin_pkg.bulk_cleanup(p_mode => 'DROP_ONLY', p_target => 'NOT_ACCEPTED', p_created_before_months => 72, p_created_after_months => 84, p_max_fra_pct => 85, p_max_hours => 8);
+
+-- Year 2020 (60–72 months ago)
+EXEC sysaux_spm_admin_pkg.bulk_cleanup(p_mode => 'DROP_ONLY', p_target => 'NOT_ACCEPTED', p_created_before_months => 60, p_created_after_months => 72, p_max_fra_pct => 85, p_max_hours => 8);
+
+-- Year 2021 (48–60 months ago)
+EXEC sysaux_spm_admin_pkg.bulk_cleanup(p_mode => 'DROP_ONLY', p_target => 'NOT_ACCEPTED', p_created_before_months => 48, p_created_after_months => 60, p_max_fra_pct => 85, p_max_hours => 8);
+
+-- Year 2022 (36–48 months ago)
+EXEC sysaux_spm_admin_pkg.bulk_cleanup(p_mode => 'DROP_ONLY', p_target => 'NOT_ACCEPTED', p_created_before_months => 36, p_created_after_months => 48, p_max_fra_pct => 85, p_max_hours => 8);
+
+-- Year 2023 (24–36 months ago)
+EXEC sysaux_spm_admin_pkg.bulk_cleanup(p_mode => 'DROP_ONLY', p_target => 'NOT_ACCEPTED', p_created_before_months => 24, p_created_after_months => 36, p_max_fra_pct => 85, p_max_hours => 8);
+
+-- Year 2024 (12–24 months ago)
+EXEC sysaux_spm_admin_pkg.bulk_cleanup(p_mode => 'DROP_ONLY', p_target => 'NOT_ACCEPTED', p_created_before_months => 12, p_created_after_months => 24, p_max_fra_pct => 85, p_max_hours => 8);
+
+-- Shrink ONCE after all yearly drops are complete (off-hours)
+EXEC sysaux_spm_admin_pkg.bulk_cleanup(p_mode => 'DROP_AND_SHRINK', p_target => 'NOT_ACCEPTED', p_created_before_months => 0);
+
+-- TIP: Repeat the same year-by-year pattern with p_target => 'NEVER_EXECUTED' or 'ALL_STALE' as needed.

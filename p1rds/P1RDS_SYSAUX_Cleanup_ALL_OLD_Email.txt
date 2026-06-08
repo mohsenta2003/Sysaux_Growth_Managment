@@ -1,0 +1,73 @@
+Subject: P1RDS SYSAUX Cleanup — ALL_OLD Phase Implementation Plan
+
+Hi Team,
+
+Following the successful NOT_ACCEPTED cleanup on p1rds@dcunx217 (CHG0879979), we're ready to begin the next phase: dropping ALL_OLD accepted baselines older than 12 months (FIXED baselines are always protected).
+
+---
+
+**Background — Phase 1 results:**
+- ~2.5M NOT_ACCEPTED baselines dropped (100% cleared)
+- No production impact
+- Space not yet reclaimed (shrink deferred to this phase)
+
+**Current state:**
+- ~106 million accepted baselines remain
+- SYSAUX total: ~473 GB (SQLOBJ$PLAN: 313 GB, SQLOBJ$AUXDATA: 60.91 GB, SQL$TEXT: 54.95 GB)
+- This is the phase that will actually reclaim significant space
+
+---
+
+**Phase 2 — ALL_OLD cleanup plan (year-by-year):**
+
+| Order | Year(s)     | PLAN GB | Action              | Notes                              |
+|-------|-------------|---------|---------------------|------------------------------------|
+| 1     | 2020 + 2012 | 10.79   | Drop + Shrink       | Combined — small, low-risk warmup  |
+| 2     | 2023        | 31.97   | Drop + Shrink       | Moderate — first main run          |
+| 3     | 2022        | 104.02  | Drop + Shrink       | Large — dedicated window           |
+| 4     | 2021        | 165.78  | Drop + Shrink       | Largest — split by quarter if needed |
+| —     | 2024, 2025  | 0.44    | Skip                | Very small, defer to future cycle  |
+
+**Execution order:** We start with the smallest years (2020+2012) as a warmup, then move to 2023 as the first real test, and work up to the largest year (2021).
+
+---
+
+**Safety controls (every job):**
+- FRA threshold: auto-stop if archive log usage > 85%
+- Time limit: 24 hours max per year window
+- FIXED baselines: never touched
+- Batch size: 1,000 per commit (controlled redo generation)
+- Progress: visible in V$SESSION and logged to SYSAUX_SPM_REPORT_LOG
+- Re-runnable: if a safety stop triggers, re-run the same command to resume
+
+**Estimated runtime:**
+- ~6 days total for all years (spread across multiple maintenance windows)
+- Shrink runs after each year's drops complete
+
+---
+
+**What we need before starting:**
+1. New change ticket approved for ALL_OLD phase
+2. Confirmed maintenance window for first run (2020+2012 warmup)
+3. Valid backup verified
+4. Package v1.0 deployed (if not already): `@0-setup_sysaux_spm.sql`
+
+**Monitoring during execution:**
+- Archive log usage and FRA space
+- V$SESSION action column for live progress
+- Log table: `SELECT * FROM sysaux_spm_report_log ORDER BY report_id DESC`
+- Baseline count: `SELECT COUNT(*) FROM SYS.SQLOBJ$ WHERE obj_type = 2`
+
+---
+
+**Risk assessment:**
+- Low risk: ALL_OLD only drops baselines older than 12 months; the optimizer will recreate plans if needed
+- FIXED baselines (manually tuned plans) are always excluded
+- Year-by-year approach limits redo/archive log generation to ~25–60 GB per window
+- Safety stops prevent FRA exhaustion
+
+After each year completes, we'll review results and confirm space reclaimed before proceeding to the next.
+
+Let me know if you have questions or want to schedule the first window.
+
+Thanks,

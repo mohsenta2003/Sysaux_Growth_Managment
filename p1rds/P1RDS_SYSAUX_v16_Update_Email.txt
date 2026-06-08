@@ -1,0 +1,42 @@
+Subject: SYSAUX SPM Toolkit v1.0 — What's New & P1RDS Update
+
+Hi Team,
+
+Quick update on the latest toolkit improvements and the P1RDS cleanup schedule.
+
+---
+
+**What's new in v1.0:**
+
+1. **BULK COLLECT processing** — The cleanup engine now uses BULK COLLECT with a configurable batch size (default 1,000 handles per fetch) instead of row-by-row processing. Combined with PARALLEL(8) hints on the candidate scan, this dramatically reduces PL/SQL-to-SQL context switches and speeds up large runs.
+
+2. **Year-by-year job breakdown** — For databases with 100M+ baselines (like P1RDS), we now generate individual DBMS_SCHEDULER jobs per year with proper naming (e.g. `P1RDS_CLN_2023`, `P1RDS_CLN_2021_Q1`). Each job is created DISABLED so you start them one at a time when the window is ready. The largest year (2021, 165 GB) is automatically split into quarterly jobs.
+
+3. **Improved shrink options** — Shrink now handles tables and LOB segments separately with individual error handling. Tables are processed largest-first, and 7 LOB segments (including COMP_DATA, SQL_TEXT, SPARE2) are shrunk independently via `SHRINK SPACE CASCADE`. AWR tables (top 20 WRH$% by size) also get their own shrink pass.
+
+4. **Scheduler job support** — Added `p1rds_cleanup_jobs.sql` with 7 pre-built DBMS_SCHEDULER jobs following the P1RDS execution plan. Each job sets `DBMS_APPLICATION_INFO` with its name for easy monitoring in V$SESSION. FRA safety (85%), time limit (24h), and FIXED baseline protection are built into every job.
+
+---
+
+**P1RDS testing:**
+
+We tested the toolkit on P1RDS baselines created before 2018. The run completed successfully — baselines were dropped, safety controls worked as expected, and no production impact was observed. This gave us confidence to proceed with the full year-by-year plan.
+
+---
+
+**P1RDS next steps — planned for next week:**
+
+The scheduler jobs have been deployed to P1RDS. Here's the execution order:
+
+| Run | Job Name              | Scope        | PLAN GB |
+|-----|-----------------------|--------------|---------|
+| 1   | P1RDS_CLN_2020_2012   | 2012–2020    | 10.79   |
+| 2   | P1RDS_CLN_2023        | Year 2023    | 31.97   |
+| 3   | P1RDS_CLN_2022        | Year 2022    | 104.02  |
+| 4a–d| P1RDS_CLN_2021_Q1–Q4  | Year 2021    | 165.78  |
+
+We plan to raise the change ticket and start Run 1 (warmup) next week during a maintenance window. Each run will be reviewed before proceeding to the next.
+
+Let me know if you have any questions.
+
+Thanks,

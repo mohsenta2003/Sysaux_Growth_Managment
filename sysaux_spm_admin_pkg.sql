@@ -11,7 +11,7 @@ CREATE OR REPLACE PACKAGE sysaux_spm_admin_pkg AS
     p_cleanup_mode         IN VARCHAR2 DEFAULT 'REPORT_ONLY',
     p_exclude_autopurge_no IN VARCHAR2 DEFAULT 'YES',
     p_mgmt_mode            IN VARCHAR2 DEFAULT 'REPORT',
-    p_retention_weeks      IN NUMBER   DEFAULT 53,
+    p_retention_weeks      IN NUMBER   DEFAULT 26,
     p_space_budget_pct     IN NUMBER   DEFAULT 10,
     p_capture_schema       IN VARCHAR2 DEFAULT NULL,
     p_exclude_sql_like     IN VARCHAR2 DEFAULT NULL,
@@ -22,7 +22,7 @@ CREATE OR REPLACE PACKAGE sysaux_spm_admin_pkg AS
 
   PROCEDURE mgmt(
     p_mode             IN VARCHAR2 DEFAULT 'REPORT',
-    p_retention_weeks  IN NUMBER   DEFAULT 53,
+    p_retention_weeks  IN NUMBER   DEFAULT 26,
     p_space_budget_pct IN NUMBER   DEFAULT 10,
     p_capture_schema   IN VARCHAR2 DEFAULT NULL,
     p_exclude_sql_like IN VARCHAR2 DEFAULT NULL
@@ -55,14 +55,24 @@ CREATE OR REPLACE PACKAGE sysaux_spm_admin_pkg AS
 
   -- Bulk cleanup for very large SMB (500GB+)
   -- p_mode: 'REPORT_ONLY', 'DROP_ONLY', 'DROP_AND_SHRINK'
-  -- p_target: 'NOT_ACCEPTED' (safe), 'NEVER_EXECUTED', 'ALL_STALE'
+  -- p_target: 'NOT_ACCEPTED' (safe), 'NEVER_EXECUTED', 'ALL_STALE', 'ALL_OLD'
   -- p_created_before_months: drop baselines older than N months (default 6)
-  -- p_batch_size: sql_handles per commit batch (default 500)
+  -- p_created_after_months: only baselines newer than N months ago (NULL = no lower bound)
+  --   Use both to create a time window, e.g. year-by-year cleanup
+  -- p_batch_size: sql_handles per commit batch (default 1000)
+  -- p_max_batch:  adaptive upper limit (NULL = fixed batch, set to enable adaptive sizing)
+  -- p_max_fra_pct: stop if FRA usage exceeds this % (default 85, 0=disable)
+  -- p_max_hours: stop after N hours (default NULL = unlimited)
   PROCEDURE bulk_cleanup(
     p_mode                  IN VARCHAR2 DEFAULT 'REPORT_ONLY',
     p_target                IN VARCHAR2 DEFAULT 'NOT_ACCEPTED',
     p_created_before_months IN NUMBER   DEFAULT 6,
-    p_batch_size            IN NUMBER   DEFAULT 500
+    p_created_after_months  IN NUMBER   DEFAULT NULL,
+    p_batch_size            IN NUMBER   DEFAULT 1000,
+    p_max_batch             IN NUMBER   DEFAULT NULL,
+    p_max_fra_pct           IN NUMBER   DEFAULT 85,
+    p_max_pga_pct           IN NUMBER   DEFAULT 75,
+    p_max_hours             IN NUMBER   DEFAULT NULL
   );
 END sysaux_spm_admin_pkg;
 /
@@ -71,7 +81,7 @@ CREATE OR REPLACE PACKAGE BODY sysaux_spm_admin_pkg AS
 
   PROCEDURE mgmt(
     p_mode             IN VARCHAR2 DEFAULT 'REPORT',
-    p_retention_weeks  IN NUMBER   DEFAULT 53,
+    p_retention_weeks  IN NUMBER   DEFAULT 26,
     p_space_budget_pct IN NUMBER   DEFAULT 10,
     p_capture_schema   IN VARCHAR2 DEFAULT NULL,
     p_exclude_sql_like IN VARCHAR2 DEFAULT NULL
@@ -577,7 +587,7 @@ CREATE OR REPLACE PACKAGE BODY sysaux_spm_admin_pkg AS
     p_cleanup_mode         IN VARCHAR2 DEFAULT 'REPORT_ONLY',
     p_exclude_autopurge_no IN VARCHAR2 DEFAULT 'YES',
     p_mgmt_mode            IN VARCHAR2 DEFAULT 'REPORT',
-    p_retention_weeks      IN NUMBER   DEFAULT 53,
+    p_retention_weeks      IN NUMBER   DEFAULT 26,
     p_space_budget_pct     IN NUMBER   DEFAULT 10,
     p_capture_schema       IN VARCHAR2 DEFAULT NULL,
     p_exclude_sql_like     IN VARCHAR2 DEFAULT NULL,
@@ -628,14 +638,24 @@ CREATE OR REPLACE PACKAGE BODY sysaux_spm_admin_pkg AS
     p_mode                  IN VARCHAR2 DEFAULT 'REPORT_ONLY',
     p_target                IN VARCHAR2 DEFAULT 'NOT_ACCEPTED',
     p_created_before_months IN NUMBER   DEFAULT 6,
-    p_batch_size            IN NUMBER   DEFAULT 500
+    p_created_after_months  IN NUMBER   DEFAULT NULL,
+    p_batch_size            IN NUMBER   DEFAULT 1000,
+    p_max_batch             IN NUMBER   DEFAULT NULL,
+    p_max_fra_pct           IN NUMBER   DEFAULT 85,
+    p_max_pga_pct           IN NUMBER   DEFAULT 75,
+    p_max_hours             IN NUMBER   DEFAULT NULL
   ) IS
   BEGIN
     sysaux_spm_mgmt_pkg.bulk_cleanup(
       p_mode                  => p_mode,
       p_target                => p_target,
       p_created_before_months => p_created_before_months,
-      p_batch_size            => p_batch_size
+      p_created_after_months  => p_created_after_months,
+      p_batch_size            => p_batch_size,
+      p_max_batch             => p_max_batch,
+      p_max_fra_pct           => p_max_fra_pct,
+      p_max_pga_pct           => p_max_pga_pct,
+      p_max_hours             => p_max_hours
     );
   END bulk_cleanup;
 

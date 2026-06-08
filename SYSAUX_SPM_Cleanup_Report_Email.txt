@@ -1,0 +1,60 @@
+Subject: SYSAUX SPM Cleanup — Project Report (p1rds@dcunx217 & pafpadm@dcup61)
+
+Hi Team,
+
+Here’s a summary report on the SYSAUX SPM baseline cleanup for our two main production databases:
+
+---
+
+**Change Tickets:**
+- CHG0879979 — p1rds@dcunx217
+- CHG0880227 — pafpadm@dcup61
+
+---
+
+**What was done:**
+- We targeted and removed all NOT_ACCEPTED SPM baselines (plans never approved or used by the optimizer).
+- Results:
+  - p1rds@dcunx217: 1,259,541 dropped (~2.5M plans) — 100% cleared
+  - pafpadm@dcup61: ~1.37M of 1.54M dropped — 89% cleared
+- No production impact — these plans were never used.
+- No space reclaimed yet (shrink step not run).
+
+**Segment Analysis:**
+- Most SYSAUX space is used by the SQLOBJ$PLAN table on both databases.
+- p1rds@dcunx217: 108M baselines, 473 GB (SQLOBJ$PLAN: 287.74 GB)
+- pafpadm@dcup61: 14.8M baselines, 510 GB (SQLOBJ$PLAN: 314.14 GB)
+- Average plan blob size is very small on p1rds (1.5 KB), and 0 KB reported on pafpadm (likely a data or access issue).
+
+**What remains:**
+- The real space is used by accepted/enabled baselines:
+  - p1rds@dcunx217: 106 million remain (473 GB)
+  - pafpadm@dcup61: 12.2 million remain (510 GB)
+- We will run the ALL_OLD target next, which drops all baselines older than 6 months (except FIXED). This will finally reclaim space.
+
+**How we’re handling it:**
+- Cleanup is incremental, year-by-year, with a 24-hour time limit and FRA safety check per window.
+- FIXED baselines are always protected.
+- Progress is logged batch-by-batch for monitoring.
+
+**Improvements in the new package (v1.4):**
+- No more TEMP errors: direct base table queries, no heavy joins.
+- Bulk processing: 1000 baselines per fetch, much faster.
+- Parallel scan: uses 8 CPUs for speed.
+- Larger batches and better logging.
+- Progress visible in V$SESSION.
+
+**Next steps:**
+1. Schedule next change window
+2. Deploy v1.4 package (recreate log table, recompile packages)
+3. Submit cleanup job with ALL_OLD target
+4. Monitor progress and confirm space is reclaimed
+
+**Expected timeline for next phase:**
+- pafpadm@dcup61 (12M baselines): ~17 hours
+- p1rds@dcunx217 (106M baselines): ~6 days
+- Shrink runs automatically after all drops complete.
+
+Let me know if you have any questions or need more details.
+
+Thanks,

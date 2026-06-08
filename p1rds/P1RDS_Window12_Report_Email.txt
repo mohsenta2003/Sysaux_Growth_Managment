@@ -1,0 +1,26 @@
+Subject: P1RDS SYSAUX Cleanup — Window 12 Done ✓
+
+Hi Team,
+
+Just wanted to give you a quick update on this past weekend's P1RDS cleanup work.
+
+We wrapped up Window 12 on Friday (05/16), and everything went smoothly — no hiccups, no impact to the application, and the FRA stayed nice and stable the whole time.
+
+Here's where we stand after 12 windows:
+• Started with: 105.3 million baselines (back on 04/26)
+• Removed so far: 22.3 million baselines
+• What's left: 83 million
+• Progress: about 21% complete
+
+All 10 parallel jobs are humming along as expected, and we're making steady progress. 
+
+A quick note on some improvements we made to the cleanup package for this window:
+• Added PGA monitoring as a safety controller — jobs automatically pause if PGA usage spikes
+• Built in smart sleep/resume logic — if the system gets busy, jobs take a breather and restart when things quiet down
+• This keeps the cleanup running smoothly without any resource contention
+
+We'll keep running these cleanup windows over the next couple of weeks to finish up Step 3 and knock out the remaining work. At this pace, we should wrap up the DROP phase right on schedule.
+
+I'll keep you posted after each window. Let me know if anything looks off on your end or if you have any questions.
+
+Thanks!

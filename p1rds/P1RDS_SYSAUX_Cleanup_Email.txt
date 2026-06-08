@@ -1,0 +1,27 @@
+Subject: P1RDS SYSAUX Cleanup — Test Plan
+
+Hi Team,
+
+We’re starting a controlled SYSAUX cleanup on P1RDS. Here’s the plan:
+
+| Year   | PLAN GB | Action                | Notes                         |
+|--------|---------|----------------------|-------------------------------|
+| 2025   | 0.19    | Skip                  | Very small, defer             |
+| 2024   | 0.25    | Skip                  | Very small, defer             |
+| 2023   | 31.97   | Drop + Shrink         | Run as one job                |
+| 2022   | 104.02  | Drop + Shrink         | Run as one job                |
+| 2021   | 165.78  | Drop + Shrink (split) | Split by quarter for safety   |
+| 2020   | 10.78   | Combine with 2012     | Run as one job                |
+| 2012   | 0.01    | Combine with 2020     | Run as one job                |
+
+- For 2021 (largest year), break into quarters if needed:
+  - Q1: Jan–Mar, Q2: Apr–Jun, Q3: Jul–Sep, Q4: Oct–Dec
+  - Each quarter: Drop + Shrink, monitor FRA and logs
+
+- Purge AWR data older than 2 years to keep in sync
+- All jobs use safety controls: FRA limit, time limit, and monitoring
+- Every action and result is tracked in P1RDS_SYSAUX_Cleanup_Action_List.md
+
+This approach is safe, incremental, and fully auditable. Let me know if you have questions or want to review the plan before we proceed.
+
+Thanks,

@@ -1,0 +1,56 @@
+===================================================================
+P1RDS WINDOW 6 - PRE-EXECUTION STAGING CONFIRMATION
+Date Saved: 2026-06-05
+===================================================================
+
+--- 0. PRE-RUN BASELINE DATA ---
+============================================================
+==== SUMMARY ====
+============================================================
+SQL Plan Baselines:  68951425 total, 0 disabled
+SMB Space:           468.1686 GB
+AWR Snapshots:       4323 (Retention: 180 days)
+AWR Space:           12.7885 GB
+AWR Baselines:       1
+============================================================
+
+--- 1. MASTER JOB AUTOMATION VERIFICATION ---
+SQL> SELECT
+    job_name,
+    enabled,
+    state,
+    TO_CHAR(next_run_date, 'YYYY-MM-DD HH24:MI:SS') AS next_run
+FROM dba_scheduler_jobs
+WHERE job_name = 'P1RDS_MASTER_CLEANUP';
+
+Job                          Enabled  State        NEXT_RUN
+---------------------------- -------- ------------ -------------------
+P1RDS_MASTER_CLEANUP         TRUE     SCHEDULED    2026-06-06 00:00:00
+
+
+--- 2. SUB-JOB STAGING VERIFICATION ---
+SQL> SELECT
+    job_name,
+    enabled,
+    state
+FROM dba_scheduler_jobs
+WHERE job_name LIKE 'P1RDS_CLN_%'
+ORDER BY job_name;
+
+Job                          Enabled  State
+---------------------------- -------- ------------
+P1RDS_CLN_2020_2012          FALSE    DISABLED
+P1RDS_CLN_2021_Q1            FALSE    DISABLED
+P1RDS_CLN_2021_Q2            FALSE    DISABLED
+P1RDS_CLN_2021_Q3            FALSE    DISABLED
+P1RDS_CLN_2021_Q4            FALSE    DISABLED
+P1RDS_CLN_2022_Q1            FALSE    DISABLED
+P1RDS_CLN_2022_Q2            FALSE    DISABLED
+P1RDS_CLN_2022_Q3            FALSE    DISABLED
+P1RDS_CLN_2022_Q4            FALSE    DISABLED
+P1RDS_CLN_2023               FALSE    DISABLED
+P1RDS_CLN_AWR                FALSE    DISABLED
+
+===================================================================
+STATUS: P1RDS IS 100% SECURED, STAGED, AND READY FOR WINDOW 6.
+===================================================================

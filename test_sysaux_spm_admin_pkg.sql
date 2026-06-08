@@ -1,8 +1,8 @@
 -- ============================================================
 -- SYSAUX SPM & AWR Admin Package - Test & Usage Guide
 -- ============================================================
--- Version: 1.1
--- Date: February 2026
+-- Version: 1.6
+-- Date: April 2026
 -- ============================================================
 
 -- ============================================================
@@ -98,7 +98,7 @@
 --   'AUTOPURGE'- Enable autopurge for baselines
 --
 -- RETENTION OPTIONS:
---   p_retention_weeks:   13=3mo, 26=6mo, 53=1yr (default)
+--   p_retention_weeks:   13=3mo, 26=6mo (default), 53=1yr
 --   p_awr_months_to_keep: 1, 3, 6, 12 months
 --
 -- AWR POLICY MODES (p_mode for set_awr_policy):

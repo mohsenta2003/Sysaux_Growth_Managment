@@ -1,0 +1,74 @@
+Subject: SYSAUX SPM Cleanup — Weekly Team Update
+
+Hi Team,
+
+Here’s this week’s update on the SYSAUX SPM cleanup for p1rds@dcunx217 and pafpadm@dcup61, plus what’s coming next.
+
+Each SQL plan baseline in Oracle is made up of four internal data components:
+- PLAN metadata (SQLOBJ$PLAN)
+- PLAN XML / AUXDATA (SQLOBJ$AUXDATA)
+- Plan BLOB (optional, SQLOBJ$DATA)
+- SQLTEXT (SQL$TEXT)
+All four live in SYSAUX and scale linearly with the number of baselines.
+
+**Database volumes:**
+- p1rds: ~108M total baselines
+- pafpadm: ~14.8M total baselines
+
+This volume can’t be processed safely in a single run — it would generate too much redo, too many archive logs, and could impact performance.
+
+**How we’re handling it:**
+To keep things safe, we built a multi-phase cleanup package that:
+- Processes baselines in yearly ranges
+- Maintains a 24-hour limit per window
+- Automatically stops if:
+  - Archive log usage crosses 85%
+  - Database performance indicators degrade (50% outside maintenance, 80% during maintenance)
+- Protects FIXED baselines
+- Avoids large temporary segments and heavy joins
+- Logs every job footprint centrally for review
+
+This makes the cleanup safe to run in scheduled maintenance windows, even with very large SPM repositories.
+
+**Change tickets executed (NOT_ACCEPTED only):**
+- CHG0879979 — p1rds
+- CHG0880227 — pafpadm
+
+As part of this phase, we cleaned up NOT_ACCEPTED SPM baselines (plans created but never used).
+
+**Results:**
+- p1rds: ~2.5M plans dropped (100% of not-accepted)
+- pafpadm: ~1.37M dropped (~89%)
+- No production impact — these baseline types are safe to remove.
+
+On both databases, the biggest segment is SQLOBJ$PLAN, not the LOB column, so space savings will come when we start dropping old accepted baselines.
+
+**Toolkit improvements for performance and stability:**
+- Direct table access (avoids TEMP exhaustion)
+- Bulk operations (1000 rows per fetch)
+- Parallel scanning (PARALLEL 8)
+- Smarter batching to reduce commit overhead
+- Visibility in V$SESSION (DBMS_APPLICATION_INFO)
+- Central logging of:
+  - Dropped counts
+  - Runtime
+  - Remaining baselines
+  - Archive log volume
+  - FRA checks
+  - Performance metrics
+
+This allows us to run cleanup as a controlled background job during a maintenance window without surprises.
+
+**Next phase:**
+- Target ALL_OLD baselines (older than 12 months, FIXED excluded)
+- Run year by year
+- These are the baselines that actually consume SYSAUX space in the hundreds of gigabytes range
+
+**Estimated runtime:**
+- pafpadm: ~17 hours
+- p1rds: ~6 days
+- Space reclamation (segment shrink) runs automatically once drops finish.
+
+Let me know if you have questions or want more details.
+
+Thanks,
